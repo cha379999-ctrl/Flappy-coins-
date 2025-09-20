@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Flappy Coins</title>
+<style>
+body { margin:0; overflow:hidden; background:#70c5ce; }
+canvas { display:block; margin:0 auto; background:#70c5ce; }
+#ui {
+  position:absolute; top:20px; left:50%; transform:translateX(-50%);
+  text-align:center; font:bold 20px Arial; color:white;
+}
+#ui div { margin:8px; }
+button {
+  padding:10px 20px; margin:6px;
+  font-size:18px; border:none; border-radius:8px;
+  background:#fff; color:#333; cursor:pointer;
+}
+.shop-item{
+  display:inline-block; margin:8px; padding:8px;
+  background:#fff; border-radius:8px; color:#333;
+  cursor:pointer;
+}
+.shop-item.locked{opacity:0.5;}
+</style>
+</head>
+<body>
+<div id="ui"></div>
+<canvas id="game" width="320" height="480"></canvas>
+
+<script>
+/* 🔊 Mobile Audio Unlock */
+document.addEventListener("touchstart", unlockAudio, {once:true});
+document.addEventListener("mousedown", unlockAudio, {once:true});
+function unlockAudio(){
+  try{
+    let ctxx=new (window.AudioContext||window.webkitAudioContext)();
+    let osc=ctxx.createOscillator();
+    let gain=ctxx.createGain();
+    osc.connect(gain); gain.connect(ctxx.destination);
+    osc.start(0); osc.stop(0);
+    ctxx.resume();
+  }catch(e){}
+}
+
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const ui=document.getElementById("ui");
+
+/* ===== Game Data ===== */
+let gravity=0.5, flapVel=-8;
+let bird={x:50, y:200, r:14, vy:0};
+let pipes=[], frame=0, score=0;
+let coins=Number(localStorage.getItem("coins")||0);
+let high=Number(localStorage.getItem("high")||0);
+let gameOver=false, running=false, countdown=0;
+let soundOn=true;
+
+/* ===== Characters ===== */
+const skins=[
+  {emoji:"🐦", price:0},
+  {emoji:"🦆", price:300},
+  {emoji:"⚽", price:300},
+  {emoji:"🏈", price:300},
+  {emoji:"⚾", price:300},
+];
+let owned = JSON.parse(localStorage.getItem("owned")||"[true,false,false,false,false]");
+let currentSkin = Number(localStorage.getItem("currentSkin")||0);
+
+/* ===== Sounds ===== */
+function beep(freq=400,dur=0.1,vol=0.2){
+  if(!soundOn) return;
+  try{
+    let ctxx=new (window.AudioContext||window.webkitAudioContext)();
+    let osc=ctxx.createOscillator();
+    let gain=ctxx.createGain();
+    osc.connect(gain); gain.connect(ctxx.destination);
+    osc.type="sine"; osc.frequency.value=freq;
+    gain.gain.value=vol;
+    osc.start();
+    osc.stop(ctxx.currentTime+dur);
+  }catch(e){}
+}
+
+/* ===== Reset ===== */
+function reset(){
+  bird.y=200; bird.vy=0; pipes=[]; frame=0; score=0;
+  gameOver=false; running=false; countdown=3;
+  let t=setInterval(()=>{
+    countdown--;
+    if(countdown<=0){ clearInterval(t); running=true; }
+  },1000);
+}
+
+/* ===== Draw Bird ===== */
+function drawBird(){
+  ctx.font="30px Arial";
+  ctx.fillText(skins[currentSkin].emoji, bird.x-15, bird.y+10);
+}
+
+/* ===== Pipes ===== */
+function drawPipes(){
+  ctx.fillStyle="green";
+  for(let p of pipes){
+    ctx.fillRect(p.x, 0, 40, p.top);
+    ctx.fillRect(p.x, p.top+150, 40, canvas.height-(p.top+150));
+  }
+}
+
+/* ===== Update ===== */
+function update(){
+  if(!running || gameOver) return;
+  bird.vy+=gravity;
+  bird.y+=bird.vy;
+
+  if(frame%90===0){
+    let top=Math.random()*200+50;
+    pipes.push({x:canvas.width, top:top, passed:false});
+  }
+
+  for(let p of pipes){
+    p.x-=2;
+    if(!p.passed && bird.x>p.x+40){
+      score++; coins++; p.passed=true;
+      localStorage.setItem("coins",coins);
+      beep(880,0.05,0.1);
+    }
+    if(bird.x+bird.r>p.x && bird.x-bird.r<p.x+40){
+      if(bird.y-bird.r<p.top || bird.y+bird.r>p.top+150) die();
+    }
+  }
+
+  if(bird.y+bird.r>canvas.height) die();
+  frame++;
+}
+
+function die(){
+  gameOver=true; running=false;
+  if(score>high){ high=score; localStorage.setItem("high",high); }
+  beep(200,0.3,0.2);
+}
+
+/* ===== Draw ===== */
+function draw(){
+  ctx.fillStyle="#70c5ce";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  drawPipes(); drawBird();
+
+  ctx.fillStyle="white"; ctx.font="20px Arial";
+  ctx.fillText("Coins: "+score,10,30);
+
+  if(countdown>0){
+    ctx.fillStyle="white"; ctx.font="48px Arial";
+    ctx.fillText(countdown, canvas.width/2-12, canvas.height/2);
+  }
+  if(gameOver){
+    ctx.fillStyle="white"; ctx.font="24px Arial";
+    ctx.fillText("Game Over!", 90, 220);
+    ctx.fillText("Tap to Restart", 65, 260);
+  }
+}
+
+function loop(){
+  update(); draw();
+  requestAnimationFrame(loop);
+}
+
+/* ===== Controls ===== */
+function flap(){
+  if(gameOver){ reset(); return; }
+  if(!running) return;
+  bird.vy=flapVel; beep(760,0.05,0.1);
+}
+canvas.addEventListener("mousedown",flap);
+canvas.addEventListener("touchstart",(e)=>{e.preventDefault();flap();},{passive:false});
+window.addEventListener("keydown",(e)=>{if(e.code==="Space"){e.preventDefault();flap();}});
+
+/* ===== UI Pages ===== */
+function showHome(){
+  ui.innerHTML=`
+    <div style="font-size:28px;">🐤 Flappy Coins</div>
+    <div>Total Coins: ${coins}</div>
+    <div>High Score: ${high}</div>
+    <div>Current: ${skins[currentSkin].emoji}</div>
+    <button onclick="startGame()">Start Game</button>
+    <button onclick="showShop()">Shop</button>
+    <button onclick="toggleSound()">Sound: ${soundOn?"On":"Off"}</button>
+  `;
+}
+
+function startGame(){ ui.innerHTML=""; reset(); }
+
+function toggleSound(){ soundOn=!soundOn; showHome(); }
+
+function showShop(){
+  let html=`<div style="font-size:24px;">🛒 Shop (300 coins each)</div>`;
+  skins.forEach((s,i)=>{
+    if(owned[i]){
+      html+=`<div class="shop-item" onclick="selectSkin(${i})"> ${s.emoji} ${i===currentSkin?"(Selected)":""}</div>`;
+    }else{
+      html+=`<div class="shop-item locked" onclick="buySkin(${i})"> ${s.emoji} (Buy 300)</div>`;
+    }
+  });
+  html+=`<div><button onclick="showHome()">Back</button></div>`;
+  ui.innerHTML=html;
+}
+
+function buySkin(i){
+  if(coins>=300){
+    coins-=300;
+    owned[i]=true;
+    localStorage.setItem("coins",coins);
+    localStorage.setItem("owned",JSON.stringify(owned));
+    showShop();
+  }else{
+    alert("Not enough coins!");
+  }
+}
+
+function selectSkin(i){
+  currentSkin=i;
+  localStorage.setItem("currentSkin",i);
+  showShop();
+}
+
+showHome();
+loop();
+</script>
+</body>
+</html>
